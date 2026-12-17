@@ -18,7 +18,10 @@ def checkout(request):
         form = OrderCreateForm(request.POST)
         if form.is_valid():
             try:
-                order = place_order(form.save(commit=False), cart)
+                order = form.save(commit=False)
+                if request.user.is_authenticated:
+                    order.user = request.user
+                place_order(order, cart)
             except OutOfStock as exc:
                 messages.error(request, str(exc))
                 return redirect("cart:cart_detail")

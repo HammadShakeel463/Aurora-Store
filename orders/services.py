@@ -1,8 +1,9 @@
 from django.db import transaction
+from django.db.models import F
 
 from catalog.models import Product
 
-from .models import OrderItem
+from .models import Order, OrderItem
 
 
 class OutOfStock(Exception):
@@ -52,3 +53,36 @@ def place_order(order, cart):
 
     cart.clear()
     return order
+
+
+class InvalidStatusChange(Exception):
+    """Raised when an order cannot move to the requested status."""
+
+
+ALLOWED_TRANSITIONS = {
+    Order.Status.PENDING: {Order.Status.PAID, Order.Status.CANCELLED},
+    Order.Status.PAID: {Order.Status.SHIPPED, Order.Status.CANCELLED},
+    Order.Status.SHIPPED: set(),
+    Order.Status.CANCELLED: set(),
+}
+
+
+@transaction.atomic
+def change_status(order, new_status):
+    """Move an order to new_status, returning stock if it is cancelled.
+
+    The order row is locked so two cancellations cannot both restock it.
+    """
+    locked = Order.objects.select_for_update().get(pk=order.pk)
+    if new_status not in ALLOWED_TRANSITIONS[locked.status]:
+        raise InvalidStatusChange(
+            f"Cannot change status from {locked.status} to {new_status}."
+        )
+    if new_status == Order.Status.CANCELLED:
+        for item in locked.items.all():
+            Product.objects.filter(pk=item.product_id).update(
+                stock=F("stock") + item.quantity
+            )
+    locked.status = new_status
+    locked.save(update_fields=["status"])
+    return locked

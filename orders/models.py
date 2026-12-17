@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import models
 
 from catalog.models import Product
@@ -13,6 +14,14 @@ class Order(models.Model):
         CANCELLED = "CANCELLED", "Cancelled"
 
     reference = models.CharField(max_length=12, unique=True, editable=False)
+    # Empty for guest checkouts made through the website.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="orders",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+    )
     first_name = models.CharField(max_length=60)
     last_name = models.CharField(max_length=60)
     email = models.EmailField()
